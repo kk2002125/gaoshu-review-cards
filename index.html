@@ -161,12 +161,6 @@ button{cursor:pointer}
 .chapter-number{display:grid;place-items:center;gap:0;min-height:44px;padding:4px;border:1px solid #40534a;border-radius:8px;background:#212c26;color:#d8e5de;line-height:1.15}
 .chapter-number:disabled{opacity:.68;cursor:default}.chapter-number small{font-size:10px}.chapter-number.weak{background:#492c2c}.chapter-number.hazy{background:#493a23}.chapter-number.familiar{background:#1d4836}.chapter-number[aria-current="true"]{outline:2px solid #77dcad;outline-offset:-2px}
 
-.featured-chapters{display:grid;gap:8px;padding-top:12px}
-.featured-chapter{display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;min-height:58px}
-.featured-chapter small{display:block;margin-top:4px;color:var(--muted);font-weight:400}
-.featured-controls{display:flex;gap:8px;flex-wrap:wrap;padding-top:12px}
-.featured-controls button{min-height:44px}
-.featured-numbers{max-height:none;overflow:visible;grid-template-columns:repeat(auto-fill,minmax(60px,1fr));margin-top:12px}
 .chapter-practice .qtitle{font-size:clamp(17px,4vw,21px);overflow-wrap:anywhere}.chapter-note{font-size:13px;color:#a6c9b7;margin:5px 0}.chapter-practice{padding:15px}
 </style><style>
 .qtitle.math-content {font-family:"Songti SC","STSong","Noto Serif CJK SC",serif;font-weight:500;font-size:clamp(20px,2.2vw,28px);line-height:2.15;overflow-wrap:anywhere;}
@@ -297,21 +291,24 @@ function chapterProgressFor(chapter){
   const done=list.filter(q=>state.answers[q.id]).length;
   return Math.round(done/list.length*100)||0;
 }
-function chapterCardsHTML(){
+function chapterCardsHTML(featured=null){
   return chapterList().map((chapter,idx)=>{
     const chapterQuestions=questions.filter(q=>q.chapter===chapter);
-    const count=chapterQuestions.length;
-    const learned=chapterQuestions.filter(q=>memoryFor(q.id)).length;
-    const progress=chapterProgressFor(chapter);
+    const items = featured?.find(group => group.name === chapter)?.items;
+    if (featured && !items) return "";
+    const ids = items ? items.map(item => item.id) : chapterQuestions.map(q => q.id);
+    const count=ids.length;
+    const learned=ids.filter(id=>memoryFor(id)).length;
+    const progress=items ? Math.round(100 * learned / count) : chapterProgressFor(chapter);
     const safe=chapter.replace(/\\/g,"\\\\").replace(/'/g,"\\'");
     return `<div class="card chapter-card" style="margin-bottom:10px">
       <div class="chapter-icon">${String(idx).padStart(2,"0")}</div>
       <div class="chapter-info">
         <h3>${chapter}</h3>
-        <p>共 ${count} 题 · 已学习 ${learned} 题</p>
+        <p>${items?"精选":"共"} ${count} 题 · 已学习 ${learned} 题</p>
         <div class="progress"><div style="width:${progress}%"></div></div>
       </div>
-      <button class="ghost" onclick="startPractice('chapter',null,'${safe}')">本章练习</button>
+      <button class="ghost" onclick="startPractice('${items?"featured":"chapter"}',null,'${safe}')">本章练习</button>
     </div>`;
   }).join("");
 }
@@ -477,63 +474,13 @@ function featuredChapters() {
   }).filter(chapter => chapter.items.length);
 }
 function openFeatured() {
-  const chapters = featuredChapters();
-  const count = Math.max(1, Number(document.getElementById("dailyCount")?.value) || state.dailyCount || 10);
-  const dialog = document.createElement("dialog");
-  dialog.className = "review-dialog featured-dialog";
-  dialog.setAttribute("aria-labelledby", "featuredTitle");
-  dialog.innerHTML = `<header class="review-header">
-    <h2 id="featuredTitle" tabindex="-1">🌟 精选题</h2>
-    <button type="button" class="ghost" data-close>关闭 ×</button>
-  </header><div class="review-scroll featured-body"></div>`;
-  const title = dialog.querySelector("h2");
-  const body = dialog.querySelector(".featured-body");
-  const launch = ids => {
-    dialog.close();
-    startPractice("selection", ids);
-  };
-  function showChapters(previousIndex) {
-    title.textContent = "🌟 精选题";
-    body.innerHTML = `<div class="featured-chapters">${chapters.map(({name, items}, index) => {
-      const remaining = items.filter(({id}) => !memoryFor(id)).length;
-      return `<button type="button" class="ghost featured-chapter" data-featured-chapter="${index}">
-        <span><b>${AICore.esc(name)}</b><small>精选 ${items.length} 题 · 未学 ${remaining} 题</small></span><span aria-hidden="true">›</span>
-      </button>`;
-    }).join("")}</div>`;
-    body.querySelectorAll("[data-featured-chapter]").forEach(button => {
-      button.onclick = () => showNumbers(Number(button.dataset.featuredChapter));
-    });
-    body.scrollTop = 0;
-    if (previousIndex !== undefined) body.querySelector(`[data-featured-chapter="${previousIndex}"]`).focus();
-  }
-  function showNumbers(index) {
-    const {name, items} = chapters[index];
-    const newIds = items.filter(({id}) => !memoryFor(id)).map(({id}) => id).slice(0, count);
-    title.textContent = name;
-    body.innerHTML = `<div class="featured-controls">
-      <button type="button" class="ghost" data-back>‹ 返回章节</button>
-      <button type="button" class="primary" data-learn ${newIds.length ? "" : "disabled"}>学本章新精选（${newIds.length} 题）</button>
-    </div>
-    <div class="chapter-grid featured-numbers" aria-label="本章精选题号">${items.map(({id, number}, position) => {
-      const {key, label} = QuizMastery.describe(memoryFor(id), state.history, id);
-      return `<button type="button" class="chapter-number ${key}" data-featured-number="${position}" aria-label="第 ${number} 题，${label}">
-        <b>${number} 🌟</b><small>${label}</small>
-      </button>`;
-    }).join("")}</div>`;
-    body.querySelector("[data-back]").onclick = () => showChapters(index);
-    body.querySelector("[data-learn]").onclick = () => launch(newIds);
-    body.querySelectorAll("[data-featured-number]").forEach(button => {
-      button.onclick = () => launch([items[Number(button.dataset.featuredNumber)].id]);
-    });
-    body.scrollTop = 0;
-    title.focus();
-  }
-  dialog.querySelector("[data-close]").onclick = () => dialog.close();
-  dialog.addEventListener("close", () => dialog.remove(), {once:true});
-  showChapters();
-  document.body.append(dialog);
-  dialog.showModal();
-  title.focus();
+  if (view === "practice") stopStudySession();
+  view = "featured";
+  app.innerHTML = shell(`
+    <div class="section-title"><h2>🌟 精选章节题库</h2><button class="ghost" onclick="go('home')">返回首页</button></div>
+    ${chapterCardsHTML(featuredChapters())}
+  `, "home");
+  window.scrollTo(0, 0);
 }
 function home(){
   const wrongCount=new Set(state.wrongIds).size;
@@ -631,7 +578,13 @@ function startPractice(mode,limit=null,chapter=null){
   
   
   let ids=[];
-  if(mode==="selection"){
+  let featuredNumbers;
+  if(mode==="featured"){
+    const items = featuredChapters().find(group => group.name === chapter)?.items;
+    if (!items?.length) return;
+    ids = items.map(item => item.id);
+    featuredNumbers = items.map(item => item.number);
+  }else if(mode==="selection"){
     const selected=new Set(Array.isArray(limit)?limit:[]);
     ids=questions.filter(q=>selected.has(q.id)).map(q=>q.id);
     if(!ids.length){toast("当前没有可练习的题目");return;}
@@ -663,10 +616,12 @@ function startPractice(mode,limit=null,chapter=null){
     ids=ordered.map(q=>q.id);
   }
   practice={queue:ids,pos:0,currentAnswer:"",done:false,revealed:false,grading:false,correct:false,mode,plannedCount:ids.length,feedback:""};
-  if(mode==="chapter" || mode==="review")practice.chapterIds=ids.slice();
+  if(mode==="chapter" || mode==="review" || mode==="featured")practice.chapterIds=ids.slice();
+  if(featuredNumbers)practice.featuredNumbers=featuredNumbers;
   if(mode==="review")practice.reviewAttempts=new Map();
   stopStudySession();studySessionBase=(state.studySecondsByDay?.[todayKey()]||0);studySessionStartedAt=null;
   view="practice";renderPractice();
+  if(mode==="featured")window.scrollTo(0, 0);
 }
 function go(v){
   
@@ -855,7 +810,7 @@ function nextQuestion(){
   }else{
     stopStudySession();
     toast("本轮完成");
-    home();
+    if(practice.mode==="featured")openFeatured(); else home();
   }
 }
 function prevQuestion(){
@@ -894,11 +849,11 @@ function selectChapterQuestion(index){
   renderPractice();
 }
 function chapterPicker(q){
-  const title=practice.mode==="review"?"到期复习选题":"本章选题";
+  const title=practice.mode==="review"?"到期复习选题":practice.mode==="featured"?"本章精选选题":"本章选题";
   const buttons=practice.chapterIds.map((id,index)=>{
     const {key,label}=QuizMastery.describe(memoryFor(id),state.history,id);
     const reviewed=practice.reviewAttempts?.has(id);
-    return `<button type="button" ${reviewed?"disabled":""} class="chapter-number ${key}" onclick="selectChapterQuestion(${index})" aria-current="${id===q.id?'true':'false'}"><b>${index+1}${isFeatured(id)||isStarred(id)?' 🌟':''}</b><small>${reviewed?"已作答":label}</small></button>`;
+    return `<button type="button" ${reviewed?"disabled":""} class="chapter-number ${key}" onclick="selectChapterQuestion(${index})" aria-current="${id===q.id?'true':'false'}"><b>${practice.featuredNumbers?.[index] ?? index+1}${isFeatured(id)||isStarred(id)?' 🌟':''}</b><small>${reviewed?"已作答":label}</small></button>`;
   }).join("");
   return `<section class="chapter-picker" aria-label="${title}"><strong>${title}</strong><div id="chapterGrid" class="chapter-grid">${buttons}</div></section>`;
 }
@@ -925,8 +880,8 @@ function renderPractice(){
   app.innerHTML=shell(`
     ${window.QuizMasteryUI?QuizMasteryUI.forecastWidget(true):''}
     ${practice.chapterIds?chapterPicker(q):""}
-    <div class="card ${practice.mode==="chapter"?"chapter-practice":""}">
-      <div class="qhead"><span>${q.chapter} · 翻卡自评${practice.mode==='daily'?' · 今日新题':practice.mode==='review'?' · 到期复习':practice.mode==='learning'?' · 学习中':practice.mode==='chapter'?' · 本章练习':''}</span><span><span class="study-timer">⏱ <span id="qTimer">00:00</span></span> ${practice.chapterIds?practice.chapterIds.indexOf(q.id)+1:practice.pos+1}/${practice.chapterIds?practice.chapterIds.length:practice.queue.length}</span></div>
+    <div class="card ${["chapter","featured"].includes(practice.mode)?"chapter-practice":""}">
+      <div class="qhead"><span>${q.chapter} · 翻卡自评${practice.mode==='daily'?' · 今日新题':practice.mode==='review'?' · 到期复习':practice.mode==='learning'?' · 学习中':practice.mode==='chapter'?' · 本章练习':practice.mode==='featured'?' · 精选练习':''}</span><span><span class="study-timer">⏱ <span id="qTimer">00:00</span></span> ${practice.chapterIds?practice.chapterIds.indexOf(q.id)+1:practice.pos+1}/${practice.chapterIds?practice.chapterIds.length:practice.queue.length}</span></div>
       <div class="progress" style="margin-bottom:15px"><div style="width:${progress}%"></div></div>
       ${practice.mode==="chapter"?`<p class="chapter-note">${['review','mastered'].includes(memoryFor(q.id)?.phase)?'章节练习 · 答对按新规则安排复习':'首次或学习中 · 一次答对完成学习'}</p>`:""}
       ${!revealed?`<p id="questionCountdown" class="chapter-note">本题倒计时 03:00</p>`:''}
@@ -937,7 +892,7 @@ function renderPractice(){
       ${!revealed?'<button class="primary" style="width:100%" onclick="revealAnswer()">查看答案</button>':`<div class="answer-banner good"><b>参考答案</b><div class="math-content" style="margin-top:6px">${q.answer}</div></div><details class="analysis"><summary>展开详细解析</summary><div class="analysis-block why math-content">${q.why||'暂无解析'}</div></details>`}
       ${revealed&&!done?selfRatingButtons(q):''}
       ${done?`<p class="rating-feedback" role="status">${practice.feedback}</p>`:''}
-      <div class="qactions question-navigation"><button class="ghost" onclick="go('home')">退出刷题</button></div>
+      <div class="qactions question-navigation"><button class="ghost" onclick="${practice.mode==='featured'?'openFeatured()':"go(\'home\')"}">${practice.mode==='featured'?'返回精选章节':'退出刷题'}</button></div>
     </div>`,'practice');
   const chapterGrid = document.getElementById("chapterGrid");
   if(chapterGrid){
