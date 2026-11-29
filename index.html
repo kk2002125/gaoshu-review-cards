@@ -151,6 +151,7 @@ button{cursor:pointer}
 .cal-day.today{outline:2px solid var(--green)}
 </style>
 <link rel="stylesheet" href="./ai.css">
+<script src="./featured-questions.js?v=1"></script>
 <script src="./mastery-core.js?v=schedule4"></script>
 <script src="./math-layout.js?v=4"></script>
 <script>window.MathJax={loader:{load:['input/asciimath']},asciimath:{delimiters:[['`','`']],displayStyle:true},tex:{inlineMath:[["\\(","\\)"]],displayMath:[["\\[","\\]"]]},startup:{pageReady:()=>{prepareMathLayout(document);return MathJax.startup.defaultPageReady();}}};</script>
@@ -235,6 +236,9 @@ function save(progressChanged=false){
   localStorage.setItem(STORE_KEY, JSON.stringify(state));
   window.dispatchEvent(new Event('quiz-state-saved'));
   if(progressChanged)window.dispatchEvent(new Event('quiz-progress-recorded'));
+}
+function isFeatured(id){
+  return window.FEATURED_QUESTION_IDS?.has(id) ?? false;
 }
 function isStarred(id){
   return Array.isArray(state.starredIds)&&state.starredIds.includes(id);
@@ -454,6 +458,13 @@ function calendarHTML(){
  for(let d=1;d<=days;d++){const k=y+"-"+String(m+1).padStart(2,"0")+"-"+String(d).padStart(2,"0");a+='<button class="cal-day '+(state.checkins?.[k]?'done ':'')+(k===todayKey()?'today':'')+'" onclick="showDay(\''+k+'\')">'+d+'</button>'}
  return a+'</div>';
 }
+function featuredNewIds(){
+  return questions.filter(q => isFeatured(q.id) && !memoryFor(q.id)).map(q => q.id);
+}
+function startFeatured(){
+  const count = Math.max(1, Number(document.getElementById("dailyCount")?.value) || state.dailyCount || 10);
+  startPractice("selection", featuredNewIds().slice(0, count));
+}
 function home(){
   const wrongCount=new Set(state.wrongIds).size;
   const installBtn = deferredPrompt ? `<button class="top-action" onclick="installApp()">安装APP</button>` : "";
@@ -465,6 +476,7 @@ function home(){
   const active=activeReviewCount();
   const mature=longTermMasteredCount();
   const newCount=newQuestionIdsInOrder().length;
+  const featuredRemaining=featuredNewIds().length;
   app.innerHTML=shell(`
     <section class="hero">
       <h1>高数今天继续真正记住</h1>
@@ -503,6 +515,9 @@ function home(){
         </div>
         <input id="dailyCount" class="plan-input" type="number" min="1" max="${Math.max(1,questions.length)}" value="${dailyCount}" onchange="setDailyCount(this.value)">
         <button class="primary" onclick="startDaily()" ${newCount?"":"disabled"}>开始新题</button>
+      </div>
+      <div class="qactions">
+        <button class="ghost" onclick="startFeatured()" ${featuredRemaining?"":"disabled"}>🌟 优先学精选题（剩 ${featuredRemaining} 题）</button>
       </div>
       <div class="quick-counts">
         ${[5,10,15,questions.length].filter((n,i,a)=>n<=questions.length&&a.indexOf(n)===i).map(n=>`<button data-n="${n}" class="${n===dailyCount?'active':''}" onclick="setDailyCount(${n})">${n===questions.length?'本章全部':n+'题'}</button>`).join("")}
@@ -812,7 +827,7 @@ function chapterPicker(q){
   const buttons=practice.chapterIds.map((id,index)=>{
     const {key,label}=QuizMastery.describe(memoryFor(id),state.history,id);
     const reviewed=practice.reviewAttempts?.has(id);
-    return `<button type="button" ${reviewed?"disabled":""} class="chapter-number ${key}" onclick="selectChapterQuestion(${index})" aria-current="${id===q.id?'true':'false'}"><b>${index+1}${isStarred(id)?' 🌟':''}</b><small>${reviewed?"已作答":label}</small></button>`;
+    return `<button type="button" ${reviewed?"disabled":""} class="chapter-number ${key}" onclick="selectChapterQuestion(${index})" aria-current="${id===q.id?'true':'false'}"><b>${index+1}${isFeatured(id)||isStarred(id)?' 🌟':''}</b><small>${reviewed?"已作答":label}</small></button>`;
   }).join("");
   return `<section class="chapter-picker" aria-label="${title}"><strong>${title}</strong><div id="chapterGrid" class="chapter-grid">${buttons}</div></section>`;
 }
@@ -844,6 +859,7 @@ function renderPractice(){
       <div class="progress" style="margin-bottom:15px"><div style="width:${progress}%"></div></div>
       ${practice.mode==="chapter"?`<p class="chapter-note">${['review','mastered'].includes(memoryFor(q.id)?.phase)?'章节练习 · 答对按新规则安排复习':'首次或学习中 · 一次答对完成学习'}</p>`:""}
       ${!revealed?`<p id="questionCountdown" class="chapter-note">本题倒计时 03:00</p>`:''}
+      ${isFeatured(q.id)?'<p class="chapter-note">🌟 精选题</p>':''}
       ${starButton(q)}
       <h2 class="qtitle math-content">${q.q}</h2>
       ${!revealed?`<aside id="questionReminder" class="card" hidden><p role="status">3 分钟到了。已经找到思路就继续做，卡住了可以查看答案。</p><div class="qactions"><button class="ghost" onclick="continueQuestion()">继续做</button><button class="primary" onclick="revealAnswer()">查看答案</button></div></aside>`:''}
@@ -1010,6 +1026,6 @@ const autoBackup=window.GaoshuBackup?.start(now=>backupPayload(now,JSON.parse(lo
 init();
 </script>
 <script src="./ai-core.js"></script>
-<script src="./mastery-ui.js?v=stars1"></script>
+<script src="./mastery-ui.js?v=featured1"></script>
 </body>
 </html>
