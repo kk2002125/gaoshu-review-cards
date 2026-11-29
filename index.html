@@ -160,6 +160,13 @@ button{cursor:pointer}
 .chapter-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(55px,1fr));gap:6px;max-height:155px;overflow:auto;padding:6px 2px;margin-top:6px}
 .chapter-number{display:grid;place-items:center;gap:0;min-height:44px;padding:4px;border:1px solid #40534a;border-radius:8px;background:#212c26;color:#d8e5de;line-height:1.15}
 .chapter-number:disabled{opacity:.68;cursor:default}.chapter-number small{font-size:10px}.chapter-number.weak{background:#492c2c}.chapter-number.hazy{background:#493a23}.chapter-number.familiar{background:#1d4836}.chapter-number[aria-current="true"]{outline:2px solid #77dcad;outline-offset:-2px}
+
+.featured-chapters{display:grid;gap:8px;padding-top:12px}
+.featured-chapter{display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;min-height:58px}
+.featured-chapter small{display:block;margin-top:4px;color:var(--muted);font-weight:400}
+.featured-controls{display:flex;gap:8px;flex-wrap:wrap;padding-top:12px}
+.featured-controls button{min-height:44px}
+.featured-numbers{max-height:none;overflow:visible;grid-template-columns:repeat(auto-fill,minmax(60px,1fr));margin-top:12px}
 .chapter-practice .qtitle{font-size:clamp(17px,4vw,21px);overflow-wrap:anywhere}.chapter-note{font-size:13px;color:#a6c9b7;margin:5px 0}.chapter-practice{padding:15px}
 </style><style>
 .qtitle.math-content {font-family:"Songti SC","STSong","Noto Serif CJK SC",serif;font-weight:500;font-size:clamp(20px,2.2vw,28px);line-height:2.15;overflow-wrap:anywhere;}
@@ -458,14 +465,75 @@ function calendarHTML(){
  for(let d=1;d<=days;d++){const k=y+"-"+String(m+1).padStart(2,"0")+"-"+String(d).padStart(2,"0");a+='<button class="cal-day '+(state.checkins?.[k]?'done ':'')+(k===todayKey()?'today':'')+'" onclick="showDay(\''+k+'\')">'+d+'</button>'}
  return a+'</div>';
 }
-function featuredNewIds(){
-  const start = questions.findIndex(q => q.chapter === "第四章 不定积分");
+function featuredChapters() {
+  const chapters = chapterList();
+  const start = chapters.indexOf("第四章 不定积分");
   if (start < 0) return [];
-  return questions.slice(start).filter(q => isFeatured(q.id) && !memoryFor(q.id)).map(q => q.id);
+  return chapters.slice(start).map(name => {
+    const items = questions.filter(q => q.chapter === name)
+      .map((q, index) => ({id:q.id, number:index+1}))
+      .filter(item => isFeatured(item.id));
+    return {name, items};
+  }).filter(chapter => chapter.items.length);
 }
-function startFeatured(){
+function openFeatured() {
+  const chapters = featuredChapters();
   const count = Math.max(1, Number(document.getElementById("dailyCount")?.value) || state.dailyCount || 10);
-  startPractice("selection", featuredNewIds().slice(0, count));
+  const dialog = document.createElement("dialog");
+  dialog.className = "review-dialog featured-dialog";
+  dialog.setAttribute("aria-labelledby", "featuredTitle");
+  dialog.innerHTML = `<header class="review-header">
+    <h2 id="featuredTitle" tabindex="-1">🌟 精选题</h2>
+    <button type="button" class="ghost" data-close>关闭 ×</button>
+  </header><div class="review-scroll featured-body"></div>`;
+  const title = dialog.querySelector("h2");
+  const body = dialog.querySelector(".featured-body");
+  const launch = ids => {
+    dialog.close();
+    startPractice("selection", ids);
+  };
+  function showChapters(previousIndex) {
+    title.textContent = "🌟 精选题";
+    body.innerHTML = `<div class="featured-chapters">${chapters.map(({name, items}, index) => {
+      const remaining = items.filter(({id}) => !memoryFor(id)).length;
+      return `<button type="button" class="ghost featured-chapter" data-featured-chapter="${index}">
+        <span><b>${AICore.esc(name)}</b><small>精选 ${items.length} 题 · 未学 ${remaining} 题</small></span><span aria-hidden="true">›</span>
+      </button>`;
+    }).join("")}</div>`;
+    body.querySelectorAll("[data-featured-chapter]").forEach(button => {
+      button.onclick = () => showNumbers(Number(button.dataset.featuredChapter));
+    });
+    body.scrollTop = 0;
+    if (previousIndex !== undefined) body.querySelector(`[data-featured-chapter="${previousIndex}"]`).focus();
+  }
+  function showNumbers(index) {
+    const {name, items} = chapters[index];
+    const newIds = items.filter(({id}) => !memoryFor(id)).map(({id}) => id).slice(0, count);
+    title.textContent = name;
+    body.innerHTML = `<div class="featured-controls">
+      <button type="button" class="ghost" data-back>‹ 返回章节</button>
+      <button type="button" class="primary" data-learn ${newIds.length ? "" : "disabled"}>学本章新精选（${newIds.length} 题）</button>
+    </div>
+    <div class="chapter-grid featured-numbers" aria-label="本章精选题号">${items.map(({id, number}, position) => {
+      const {key, label} = QuizMastery.describe(memoryFor(id), state.history, id);
+      return `<button type="button" class="chapter-number ${key}" data-featured-number="${position}" aria-label="第 ${number} 题，${label}">
+        <b>${number} 🌟</b><small>${label}</small>
+      </button>`;
+    }).join("")}</div>`;
+    body.querySelector("[data-back]").onclick = () => showChapters(index);
+    body.querySelector("[data-learn]").onclick = () => launch(newIds);
+    body.querySelectorAll("[data-featured-number]").forEach(button => {
+      button.onclick = () => launch([items[Number(button.dataset.featuredNumber)].id]);
+    });
+    body.scrollTop = 0;
+    title.focus();
+  }
+  dialog.querySelector("[data-close]").onclick = () => dialog.close();
+  dialog.addEventListener("close", () => dialog.remove(), {once:true});
+  showChapters();
+  document.body.append(dialog);
+  dialog.showModal();
+  title.focus();
 }
 function home(){
   const wrongCount=new Set(state.wrongIds).size;
@@ -478,7 +546,8 @@ function home(){
   const active=activeReviewCount();
   const mature=longTermMasteredCount();
   const newCount=newQuestionIdsInOrder().length;
-  const featuredRemaining=featuredNewIds().length;
+  const featured = featuredChapters();
+  const featuredRemaining = featured.reduce((total, {items}) => total + items.filter(({id}) => !memoryFor(id)).length, 0);
   app.innerHTML=shell(`
     <section class="hero">
       <h1>高数今天继续真正记住</h1>
@@ -519,7 +588,7 @@ function home(){
         <button class="primary" onclick="startDaily()" ${newCount?"":"disabled"}>开始新题</button>
       </div>
       <div class="qactions">
-        <button class="ghost" onclick="startFeatured()" ${featuredRemaining?"":"disabled"}>🌟 优先学精选题（第 4 章起，剩 ${featuredRemaining} 题）</button>
+        <button class="ghost" onclick="openFeatured()" ${featured.length?"":"disabled"}>🌟 优先学精选题（第 4 章起，未学 ${featuredRemaining} 题）</button>
       </div>
       <div class="quick-counts">
         ${[5,10,15,questions.length].filter((n,i,a)=>n<=questions.length&&a.indexOf(n)===i).map(n=>`<button data-n="${n}" class="${n===dailyCount?'active':''}" onclick="setDailyCount(${n})">${n===questions.length?'本章全部':n+'题'}</button>`).join("")}
