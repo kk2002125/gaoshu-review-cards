@@ -12,7 +12,11 @@ const RATINGS={
  good:{label:'独立做对',hint:'无提示完成，方法和答案正确'}
 };
 function hasRecheck(m){return Number.isFinite(m?.recheckDueTs)&&m.recheckDueTs>0;}
-function nextDue(m){return hasRecheck(m)?m.recheckDueTs:m?.phase==='review'&&Number.isFinite(m.dueTs)&&m.dueTs>0?m.dueTs:null;}
+function isPaused(m,now=Date.now()){return Number.isFinite(m?.pausedUntil)&&m.pausedUntil>now;}
+function nextDue(m){
+ const scheduled=hasRecheck(m)?m.recheckDueTs:m?.phase==='review'&&Number.isFinite(m.dueTs)&&m.dueTs>0?m.dueTs:null;
+ return scheduled ? Math.max(scheduled, Number.isFinite(m.pausedUntil)?m.pausedUntil:0) : null;
+}
 function recheckPlan(rating,now=Date.now()){
  const days={again:1,hazy:2,careless:5}[rating];
  return {dueTs:dueAt(now,days),days};
@@ -58,5 +62,5 @@ function forecast(questions,memory={},now=Date.now()){
  if(dueTs<=now)dueIds.push(q.id);if(dueTs>=tomorrow&&dueTs<end)tomorrowIds.push(q.id);}
  return {tomorrowIds,dueIds,tomorrowCount:tomorrowIds.length,dueCount:dueIds.length,tomorrowStart:tomorrow,tomorrowEnd:end};
 }
-const api={forecast,DAYS,LABELS,RATINGS,hasRecheck,nextDue,recheckPlan,evidence,describe,summarize,dueAt};root.QuizMastery=api;
+const api={forecast,DAYS,LABELS,RATINGS,hasRecheck,isPaused,nextDue,recheckPlan,evidence,describe,summarize,dueAt};root.QuizMastery=api;
 })(typeof window==='undefined'?globalThis:window);

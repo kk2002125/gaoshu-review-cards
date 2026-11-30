@@ -152,7 +152,7 @@ button{cursor:pointer}
 </style>
 <link rel="stylesheet" href="./ai.css">
 <script src="./featured-questions.js?v=5"></script>
-<script src="./mastery-core.js?v=schedule4"></script>
+<script src="./mastery-core.js?v=pause1"></script>
 <script src="./math-layout.js?v=4"></script>
 <script>window.MathJax={loader:{load:['input/asciimath']},asciimath:{delimiters:[['`','`']],displayStyle:true},tex:{inlineMath:[["\\(","\\)"]],displayMath:[["\\[","\\]"]]},startup:{pageReady:()=>{prepareMathLayout(document);return MathJax.startup.defaultPageReady();}}};</script>
 <script defer src="./vendor/mathjax/tex-mml-chtml.js"></script><style>
@@ -353,8 +353,33 @@ function todayUniqueDone(){
   const k=todayKey();
   return new Set(state.history.filter(h=>todayKey(h.ts)===k).map(h=>h.id)).size;
 }
+function reviewStatus(id) {
+  const m=memoryFor(id);
+  if(QuizMastery.isPaused(m))return "已暂停 · "+formatDay(m.pausedUntil)+"恢复";
+  if(m?.phase==="mastered")return "周期完成";
+  const due=QuizMastery.nextDue(m);
+  if(due)return due<=Date.now()?"到期复习":"记忆中 · "+formatDay(due);
+  return m?"学习中":"未学习";
+}
+function toggleReviewPause() {
+  const q=getQ(), m=memoryFor(q.id);
+  if(!m || m.phase==="mastered")return;
+  if(QuizMastery.isPaused(m)){
+    delete m.pausedUntil;
+    save(true);renderPractice();return;
+  }
+  m.pausedUntil=addDaysFrom(Date.now(),14);
+  save(true);
+  if(practice.mode==="review"){
+    const index=practice.pos;
+    practice.queue=practice.queue.filter(id=>id!==q.id);
+    practice.chapterIds=practice.chapterIds.filter(id=>id!==q.id);
+    practice.pos=index-1;
+    nextQuestion();
+  }else renderPractice();
+}
 function learningIds(){
-  return questions.filter(q=>memoryFor(q.id)?.phase==="learning" && !QuizMastery.hasRecheck(memoryFor(q.id))).map(q=>q.id);
+  return questions.filter(q=>memoryFor(q.id)?.phase==="learning" && !QuizMastery.hasRecheck(memoryFor(q.id)) && !QuizMastery.isPaused(memoryFor(q.id))).map(q=>q.id);
 }
 function dueReviewIds(){
   const now=Date.now();
@@ -365,7 +390,7 @@ function dueReviewIds(){
   }).map(q=>q.id);
 }
 function activeReviewCount(){
-  return questions.filter(q=>memoryFor(q.id)?.phase==="review").length;
+  return questions.filter(q=>memoryFor(q.id)?.phase==="review" && !QuizMastery.isPaused(memoryFor(q.id))).length;
 }
 function longTermMasteredCount(){
   return questions.filter(q=>memoryFor(q.id)?.phase==="mastered" && !QuizMastery.hasRecheck(memoryFor(q.id))).length;
@@ -375,7 +400,7 @@ function newQuestionIdsInOrder(){
   // Reviewing another chapter must never move this cursor.
   for(const chapter of chapterList()){
     const list=questions.filter(q=>q.chapter===chapter);
-    if(list.some(q=>!memoryFor(q.id)||(memoryFor(q.id).phase==="learning"&&!QuizMastery.hasRecheck(memoryFor(q.id))))){
+    if(list.some(q=>!memoryFor(q.id)||(memoryFor(q.id).phase==="learning"&&!QuizMastery.hasRecheck(memoryFor(q.id))&&!QuizMastery.isPaused(memoryFor(q.id))))){
       return list.filter(q=>!memoryFor(q.id)).map(q=>q.id);
     }
   }
@@ -511,11 +536,12 @@ function home(){
     ${window.QuizMasteryUI ? QuizMasteryUI.overview() : ""}
     <div class="section-title"><h2>今日记忆任务</h2><span>优先处理到期内容</span></div>
     <div class="memory-card">
+      <div class="qactions"><button class="ghost" onclick="openReviewGrid('paused')">已暂停复习</button></div>
       <b style="font-size:18px">间隔复习队列</b>
       <div class="memory-grid">
         <div class="memory-stat"><b>${due}</b><span>到期/逾期</span></div>
         <div class="memory-stat"><b>${learning}</b><span>学习中</span></div>
-        <div class="memory-stat"><b>${active+mature}</b><span>记忆曲线中</span></div>
+        <button class="memory-stat" onclick="openReviewGrid('curve')"><b>${active}</b><span>记忆曲线 ›</span></button>
       </div>
       <div class="memory-actions">
         <button class="primary" onclick="startDueReview()" ${due?"":"disabled"}>复习到期题 ${due?`(${due})`:""}</button>
@@ -824,6 +850,7 @@ function prevQuestion(){
 function revealAnswer(){if(!practice||practice.done)return;practice.revealed=true;renderPractice();}
 function selfGrade(rating){
   if(rating===true)rating='good';if(rating===false)rating='again';
+  if(practice && QuizMastery.isPaused(memoryFor(getQ()?.id)))return;
   if(!QuizMastery.RATINGS[rating]||!practice||practice.done||!practice.revealed||practice.grading)return;
   practice.grading=true;
   const q=getQ(),correct=rating==='good';
@@ -887,10 +914,12 @@ function renderPractice(){
       ${!revealed?`<p id="questionCountdown" class="chapter-note">本题倒计时 03:00</p>`:''}
       ${isFeatured(q.id)?'<p class="chapter-note">🌟 精选题</p>':''}
       ${starButton(q)}
+      ${memoryFor(q.id)&&memoryFor(q.id).phase!=="mastered"?`<button class="star-toggle" onclick="toggleReviewPause()">${QuizMastery.isPaused(memoryFor(q.id))?"恢复复习":"暂停复习 14 天"}</button>`:""}
+      ${memoryFor(q.id)?`<p class="chapter-note">${reviewStatus(q.id)}</p>`:""}
       <h2 class="qtitle math-content">${q.q}</h2>
       ${!revealed?`<aside id="questionReminder" class="card" hidden><p role="status">3 分钟到了。已经找到思路就继续做，卡住了可以查看答案。</p><div class="qactions"><button class="ghost" onclick="continueQuestion()">继续做</button><button class="primary" onclick="revealAnswer()">查看答案</button></div></aside>`:''}
       ${!revealed?'<button class="primary" style="width:100%" onclick="revealAnswer()">查看答案</button>':`<div class="answer-banner good"><b>参考答案</b><div class="math-content" style="margin-top:6px">${q.answer}</div></div><details class="analysis"><summary>展开详细解析</summary><div class="analysis-block why math-content">${q.why||'暂无解析'}</div></details>`}
-      ${revealed&&!done?selfRatingButtons(q):''}
+      ${revealed&&!done&&!QuizMastery.isPaused(memoryFor(q.id))?selfRatingButtons(q):''}
       ${done?`<p class="rating-feedback" role="status">${practice.feedback}</p>`:''}
       <div class="qactions question-navigation"><button class="ghost" onclick="${practice.mode==='featured'?'openFeatured()':"go(\'home\')"}">${practice.mode==='featured'?'返回精选章节':'退出刷题'}</button></div>
     </div>`,'practice');
@@ -912,7 +941,37 @@ function renderPractice(){
   prepareMathLayout(document);
   if(window.MathJax?.typesetPromise)window.MathJax.typesetPromise().catch(()=>{});
 }
+function openReviewGrid(type){
+  const titles={curve:"记忆曲线",paused:"已暂停",wrong:"当前错题",due:"到期复习"};
+  const dueIds=new Set(dueReviewIds());
+  const wrongIds=new Set(state.wrongIds);
+  const dialog=document.createElement("dialog");
+  dialog.className="review-dialog mastery-dialog";
+  dialog.setAttribute("aria-labelledby","reviewGridTitle");
+  const groups=chapterList().map(chapter=>{
+    const entries=questions.filter(q=>q.chapter===chapter).map((q,index)=>({q,number:index+1})).filter(({q})=>{
+      const m=memoryFor(q.id);
+      if(type==="due")return dueIds.has(q.id);
+      if(type==="wrong")return wrongIds.has(q.id);
+      if(type==="paused")return QuizMastery.isPaused(m);
+      return !!m;
+    });
+    return {chapter,entries};
+  }).filter(group=>group.entries.length);
+  dialog.innerHTML=`<header class="review-header"><h2 id="reviewGridTitle">${titles[type]}</h2><button class="ghost" data-close>关闭 ×</button></header>
+    <div class="review-scroll">${groups.map(({chapter,entries})=>`<section class="chapter-picker" style="margin-top:12px">
+      <strong>${AICore.esc(chapter)} · ${entries.length} 题</strong>
+      <div class="chapter-grid" style="max-height:none">${entries.map(({q,number})=>`<button class="chapter-number" data-id="${AICore.esc(q.id)}"><b>${number}${isFeatured(q.id)||isStarred(q.id)?" 🌟":""}</b><small>${reviewStatus(q.id)}</small></button>`).join("")}</div>
+    </section>`).join("")||'<p class="empty">暂无题目。</p>'}</div>`;
+  dialog.querySelector("[data-close]").onclick=()=>dialog.close();
+  dialog.querySelectorAll("[data-id]").forEach(button=>button.onclick=()=>{
+    dialog.close();startPractice("selection",[button.dataset.id]);window.scrollTo(0,0);
+  });
+  dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+  document.body.append(dialog);dialog.showModal();
+}
 function openStatList(type){
+  if(["due","wrong"].includes(type)){openReviewGrid(type);return;}
   const today=todayKey(),todayIds=new Set(state.history.filter(h=>todayKey(h.ts)===today).map(h=>String(h.id)));
   const newIds=new Set(Object.entries(state.firstAnswers||{}).filter(([,ts])=>Number.isFinite(ts)&&todayKey(ts)===today).map(([id])=>String(id)));
   const dueIds=new Set(dueReviewIds().map(String)),wrongIds=new Set((state.wrongIds||[]).map(String));
@@ -931,7 +990,7 @@ function wrongView(){
   const list=questions.filter(q=>state.wrongIds.includes(q.id));
   const groups=chapterList().map(chapter=>[chapter,list.filter(q=>q.chapter===chapter)]).filter(([,items])=>items.length);
   app.innerHTML=shell(`
-    <div class="section-title"><h2>错题本</h2><span>${list.length} 题</span></div>
+    <div class="section-title"><h2>错题本</h2><button class="ghost" onclick="openReviewGrid('wrong')">按章节查看题号</button></div>
     ${list.length?groups.map(([chapter,items])=>`<section class="card" style="margin-bottom:12px"><div class="section-title" style="margin-top:0"><h2>${chapter}</h2><span>${items.length} 题</span></div><div class="list">${items.map(q=>`
       <div class="wrong-card">
         <span class="tag">${q.tag}</span>
@@ -966,7 +1025,7 @@ function statsView(){
     <div class="memory-grid">
       <div class="memory-stat"><b>${due}</b><span>今日到期</span></div>
       <div class="memory-stat"><b>${learning}</b><span>学习中</span></div>
-      <div class="memory-stat"><b>${active}</b><span>曲线进行中</span></div>
+      <button class="memory-stat" onclick="openReviewGrid('curve')"><b>${active}</b><span>记忆曲线 ›</span></button>
     </div>
     <div class="card" style="margin-top:10px"><b>长期周期完成：${mature} 题</b><p class="mini">选择“不会”会重新进入学习阶段，并从新的完成日期重新开始第 1 天。</p></div>
     <div class="section-title"><h2>知识点表现</h2><span>按当前记录</span></div>
