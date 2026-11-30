@@ -878,9 +878,11 @@ function selectChapterQuestion(index){
 function chapterPicker(q){
   const title=practice.mode==="review"?"到期复习选题":practice.mode==="featured"?"本章精选选题":"本章选题";
   const buttons=practice.chapterIds.map((id,index)=>{
-    const {key,label}=QuizMastery.describe(memoryFor(id),state.history,id);
+    const memory = memoryFor(id);
+    const paused = QuizMastery.isPaused(memory);
+    const {key,label}=QuizMastery.describe(memory,state.history,id);
     const reviewed=practice.reviewAttempts?.has(id);
-    return `<button type="button" ${reviewed?"disabled":""} class="chapter-number ${key}" onclick="selectChapterQuestion(${index})" aria-current="${id===q.id?'true':'false'}"><b>${practice.featuredNumbers?.[index] ?? index+1}${isFeatured(id)||isStarred(id)?' 🌟':''}</b><small>${reviewed?"已作答":label}</small></button>`;
+    return `<button type="button" ${reviewed?"disabled":""} class="chapter-number ${key}" onclick="selectChapterQuestion(${index})" aria-current="${id===q.id?'true':'false'}"><b>${practice.featuredNumbers?.[index] ?? index+1}${isFeatured(id)||isStarred(id)?' 🌟':''}${paused?' <span aria-hidden="true">⏸️</span>':""}</b><small>${paused?"已暂停":reviewed?"已作答":label}</small></button>`;
   }).join("");
   return `<section class="chapter-picker" aria-label="${title}"><strong>${title}</strong><div id="chapterGrid" class="chapter-grid">${buttons}</div></section>`;
 }
